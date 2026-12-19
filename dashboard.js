@@ -65,10 +65,51 @@ function logout(message=''){
  clearTimeout(expiry);
  if(token)revoke(token);
  token=role=region='';
- rows=[];results.innerHTML='';render();
+ individual=false;rows=[];results.innerHTML='';render();
  $('#login .error').textContent=message;
 }
+let individual=false;
+function respondentNumbers(){
+ // Data arrives newest first. Assign numbers before applying any filters.
+ return new Map(rows.map((r,i)=>[r.id,String(rows.length-i).padStart(3,'0')]));
+}
+function showPeople(records,labels,numbers){
+ const list=$('#people');
+ const date=new Intl.DateTimeFormat(t('th-TH','en-GB'),{timeZone:'Asia/Bangkok',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ const titles=t(['ตำแหน่ง','ความถี่ในการอ่านภาพ X-ray','ปัญหาที่พบ','ผลกระทบต่อการทำงาน','ขั้นตอนที่ต้องการปรับปรุง','การประเมินภาพสะโพกและเชิงกราน','ข้อเสนอแนะและเหตุผล'],
+ ['Role','X-ray review frequency','Problems encountered','Impact on work','Step to improve','Hip and pelvic X-rays','Suggested improvement and reason']);
+ const extra=(main,other)=>other?main+' — '+other:main;
+ for(const r of records){
+  const entry=document.createElement('details');
+  const summary=document.createElement('summary');
+  const roleName=extra(labels.role[r.role],r.role_other);
+  summary.innerHTML='<strong></strong><span></span><time></time>'+icon('down');
+  summary.querySelector('strong').textContent=t('ผู้ตอบ #','Respondent #')+numbers.get(r.id);
+  summary.querySelector('span').textContent=roleName;
+  summary.querySelector('time').dateTime=r.created_at;
+  summary.querySelector('time').textContent=date.format(new Date(r.created_at));
+  entry.append(summary);
+  entry.addEventListener('toggle',()=>{
+   if(!entry.open||entry.querySelector('dl'))return;
+   const answers=[roleName,labels.frequency[r.frequency],
+    r.issues.map(i=>extra(labels.issues[i],i===8?r.issues_other:null)).join('\n'),
+    r.impact==null?t('ข้ามข้อนี้ เพราะไม่พบปัญหาที่สำคัญ','Skipped because no significant problems were reported'):r.impact+' / 5',
+    extra(labels.stage[r.stage],r.stage_other),extra(labels.hip[r.hip],r.detail),
+    r.suggestion||t('ไม่ได้ตอบ','No answer')];
+   const dl=document.createElement('dl');
+   answers.forEach((answer,i)=>{
+    const dt=document.createElement('dt'),dd=document.createElement('dd');
+    dt.textContent=(i+1)+'. '+titles[i];
+    dd.textContent=answer;
+    dl.append(dt,dd);
+   });
+   entry.append(dl);
+  });
+  list.append(entry);
+ }
+}
 function draw(){
+ const numbers=respondentNumbers();
  const labels=dataLabels();
  const filtered=rows.filter(r=>(!role||String(r.role)===role)&&(!region||String(r.hip)===region));
  const n=filtered.length;
@@ -87,13 +128,18 @@ function draw(){
  <button id="csv" class="primary" ${n?'':'disabled'}>${icon('download')}CSV</button>
  <button class="link" id="logout">${t('ออกจากระบบ','Sign out')}</button></div>
  <div class="filters">${select('role',labels.role,t('ทุกตำแหน่ง','All roles'))}${select('region',labels.hip,t('ประสบการณ์อ่านภาพสะโพกทั้งหมด','All hip X-ray experience'))}</div>
- <div class="stats">${stat(t('คำตอบในกลุ่ม','Responses'),n)}${stat(t('มีปัญหาภาพสะโพก','Hip difficulties'),filtered.filter(r=>r.hip===0).length)}${stat(t('ผลกระทบเฉลี่ย','Mean impact'),avg+' / 5')}</div>
- ${n?`<div class="charts">
+ <div class="stats">${stat(t('ผู้ตอบทั้งหมด','Total responses'),rows.length)}${stat(t('ผู้ตอบตามตัวกรอง','Filtered responses'),n)}${stat(t('มีปัญหาภาพสะโพก','Hip difficulties'),filtered.filter(r=>r.hip===0).length)}${stat(t('ผลกระทบเฉลี่ย','Mean impact'),avg+' / 5')}</div>
+ <p class="dashNote">${t('นับจากจำนวนครั้งที่ส่งแบบสอบถามแบบไม่ระบุชื่อ ผู้ตอบคนเดิมอาจส่งได้มากกว่าหนึ่งครั้ง','Anonymous submissions are counted separately, including repeat submissions.')}</p>
+ <div class="views">
+ <button id="overview" aria-pressed="${!individual}">${icon('chart')}${t('ภาพรวม','Overview')}</button>
+ <button id="individual" aria-pressed="${individual}">${icon('form')}${t('คำตอบรายคน','Individual answers')} (${n})</button>
+ </div>
+ ${n?`<section id="people" class="card" hidden><h2>${t('คำตอบรายคน','Individual answers')}</h2><small>${t('เรียงจากล่าสุดตามเวลาไทย · เลือกผู้ตอบเพื่อดูทั้ง 7 ข้อ','Newest first, Bangkok time · Select a response to view all 7 answers')}</small></section><div class="charts">
  ${chart('issues',t('ปัญหาที่พบในการอ่านภาพ X-ray','X-ray interpretation difficulties'),true)}
  ${chart('role',t('ตำแหน่งผู้ตอบ','Roles'))}${chart('frequency',t('ความถี่ในการอ่านภาพ','Reading frequency'))}
  ${chart('stage',t('ขั้นตอนที่อยากปรับปรุง','Steps to improve'))}${chart('hip',t('สะโพกและเชิงกราน','Hip and pelvis'))}
  <section class="card wide" id="feedback"><h2>${t('ความคิดเห็นจากผู้ตอบ','Written feedback')}</h2></section></div>`:`<section class="card empty">${rows.length?t('ไม่พบคำตอบที่ตรงกับตัวกรอง','No matching responses.'):t('ยังไม่มีคำตอบ เมื่อมีผู้ตอบให้กดอัปเดต','No responses yet. Refresh to check again.')}</section>`}
- <p class="dashNote">${t('คะแนนเฉลี่ยคำนวณจากผู้ที่ให้คะแนนเท่านั้น จำนวน ','The mean includes only respondents who provided a score. n = ')}${scores.length}</p>`;
+ <p class="dashNote" id="scoreNote">${t('คะแนนเฉลี่ยคำนวณจากผู้ที่ให้คะแนนเท่านั้น จำนวน ','The mean includes only respondents who provided a score. n = ')}${scores.length}</p>`;
  if(n){
   const comments=filtered.filter(r=>r.suggestion||r.detail||r.issues_other||r.role_other||r.stage_other);
   const container=$('#feedback');
@@ -101,7 +147,7 @@ function draw(){
   for(const r of comments){
    const item=document.createElement('article');item.className='comment';
    const heading=document.createElement('small');
-   heading.textContent=labels.role[r.role]+(r.role_other?' · '+r.role_other:'')+' · '+new Date(r.created_at).toLocaleDateString(t('th-TH','en-GB'),{timeZone:'Asia/Bangkok'});
+   heading.textContent=t('ผู้ตอบ #','Respondent #')+numbers.get(r.id)+' · '+labels.role[r.role]+(r.role_other?' · '+r.role_other:'')+' · '+new Date(r.created_at).toLocaleDateString(t('th-TH','en-GB'),{timeZone:'Asia/Bangkok'});
    item.append(heading);
    for(const [title,content] of [[t('ปัญหาอื่น','Other problem'),r.issues_other],[t('ขั้นตอนอื่น','Other step'),r.stage_other],[t('สะโพกและเชิงกราน','Hip and pelvis'),r.detail],[t('ข้อเสนอแนะ','Suggestion'),r.suggestion]]){
     if(!content)continue;
@@ -110,6 +156,19 @@ function draw(){
    container.append(item);
   }
  }
+ function switchView(personal){
+  individual=personal;
+  $('#overview').setAttribute('aria-pressed',String(!personal));
+  $('#individual').setAttribute('aria-pressed',String(personal));
+  $('#scoreNote').hidden=personal||!n;
+  if(!n)return;
+  $('.charts').hidden=personal;
+  $('#people').hidden=!personal;
+  if(personal&&!$('#people details'))showPeople(filtered,labels,numbers);
+ }
+ $('#overview').onclick=()=>switchView(false);
+ $('#individual').onclick=()=>switchView(true);
+ switchView(individual);
  $('#role').value=role;$('#region').value=region;
  $('#role').onchange=e=>{role=e.target.value;draw();};
  $('#region').onchange=e=>{region=e.target.value;draw();};
@@ -123,8 +182,9 @@ function draw(){
  };
 }
 function downloadCSV(records,labels){
- const lines=[['UTC','Role','Other role','Frequency','Issues','Other issue','Impact (1–5)','Stage','Other stage','Hip / pelvis','Details','Suggestion']];
- for(const r of records)lines.push([r.created_at,labels.role[r.role],r.role_other,labels.frequency[r.frequency],r.issues.map(i=>labels.issues[i]).join(' | '),r.issues_other,r.impact,labels.stage[r.stage],r.stage_other,labels.hip[r.hip],r.detail,r.suggestion]);
+ const numbers=respondentNumbers();
+ const lines=[['Respondent','UTC','Role','Other role','Frequency','Issues','Other issue','Impact (1–5)','Stage','Other stage','Hip / pelvis','Details','Suggestion']];
+ for(const r of records)lines.push(['#'+numbers.get(r.id),r.created_at,labels.role[r.role],r.role_other,labels.frequency[r.frequency],r.issues.map(i=>labels.issues[i]).join(' | '),r.issues_other,r.impact,labels.stage[r.stage],r.stage_other,labels.hip[r.hip],r.detail,r.suggestion]);
  const cell=v=>{
   let s=String(v??'');
   if(/^\s*[=+@\-]|^[\t\r\n]/.test(s))s="'"+s;
