@@ -171,4 +171,4 @@ nav a,.lang,.brand{white-space:nowrap;flex-shrink:0}
 @media(max-width:355px){
  .hero{padding-top:41px}
 }
-#recipient{overflow-wrap:anywhere}#login #change{margin:8px auto 0}#login .primary:disabled{cursor:default}
+#pin{font-size:24px;letter-spacing:.45em;text-align:center;font-variant-numeric:tabular-nums;padding-left:1em}

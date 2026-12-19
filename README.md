@@ -8,14 +8,22 @@
 
 ## เปิดใช้งานในโปรเจกต์เดิม
 
-1. โปรเจกต์ Supabase เดิมมีตาราง นโยบาย RLS และรายชื่อผู้ดูแลแล้ว ไม่ต้องรัน schema.sql ซ้ำ
-2. เพิ่ม https://theeranaikh.github.io/survey/dashboard.html ใน Authentication → URL Configuration → Redirect URLs และเปิดการยืนยันอีเมล ใช้เทมเพลตอีเมลที่มี ConfirmationURL สำหรับการยืนยันครั้งแรกและ Magic Link เปิดรับผู้ใช้ใหม่สำหรับการเข้าครั้งแรกหรือสร้างบัญชีอีเมลที่ได้รับสิทธิ์ล่วงหน้า ตั้งค่า SMTP เมื่อส่งให้ผู้ใช้ภายนอกทีม Supabase
+1. ฐานเดิมตั้งค่าแล้ว ไม่ต้องรัน schema.sql ซ้ำ เปิด dashboard.html แล้วกรอก PIN ทีม 6 หลัก ไม่ต้องใช้อีเมล
+2. ใส่ผิดติดกัน 5 ครั้งจะล็อกการเข้าสู่ระบบของทั้งทีม 15 นาที เซสชันหมดอายุใน 30 นาทีหรือเมื่อออกจากระบบ รหัสและเซสชันไม่ถูกบันทึกใน localStorage
 3. อัปโหลดไฟล์ทั้งหมดในโฟลเดอร์นี้ไปที่ root ของสาขา main ใน repository survey แล้วเปิด Settings → Pages → Deploy from a branch → main → / (root) → Save
 4. เปิด URL จาก Pages แล้วทดสอบบนมือถือก่อนกระจายลิงก์ ปิดแท็บหรือออกจากระบบเมื่อดูผลเสร็จ โทเคนแดชบอร์ดอยู่ในหน่วยความจำของหน้าเท่านั้น
 
 ## สำหรับฐานข้อมูลใหม่เท่านั้น
 
-ใช้ schema.sql หนึ่งครั้งผ่าน SQL Editor แล้วเพิ่มอีเมลผู้ดูแลที่ยืนยันแล้วใน public.rad_admins เป็นตัวพิมพ์เล็ก เปิดการยืนยันอีเมลไว้ ตั้งค่า config.js ด้วย Project URL กับ publishable key เท่านั้น ห้ามใช้ secret key หรือ service_role กับเว็บนี้
+รัน schema.sql หนึ่งครั้งในฐานเปล่า จากนั้นตั้งค่า config.js ด้วย Project URL และ publishable key เท่านั้น ห้ามเก็บ secret หรือ service_role ในเว็บ สร้าง bcrypt hash แบบ 2a ของ PIN ส่วนตัวบนเครื่องที่เชื่อถือได้ แล้วใช้คำสั่งแบบ parameterized ผ่านช่องทางผู้ดูแลฐานข้อมูล โดยแทน $1 ด้วยพารามิเตอร์ hash ห้ามใส่ PIN หรือ hash จริงใน repository
+
+```sql
+begin;
+insert into rad_private.gate(pin_hash) values ($1)
+on conflict (singleton) do update set pin_hash=excluded.pin_hash,failures=0,locked_until=null;
+delete from rad_private.sessions;
+commit;
+```
 
 ## การนับผล
 
