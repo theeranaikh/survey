@@ -1,20 +1,90 @@
 'use strict';
 const results=$('#results'),login=$('#login');
 let token='',rows=[],role='',region='',expiry;
+let pending=false, sentTo='', resendAt=0, countdown;
+const target='https://theeranaikh.github.io/survey/dashboard.html';
 function render(){
+ clearInterval(countdown);
  document.title=t('แดชบอร์ด','Dashboard')+' · RadSurvey';
  login.hidden=!!token;
  results.hidden=!token;
  if(token){draw();return;}
  const email=$('#email')?.value||'';
+ if(sentTo){
+  login.innerHTML=`<div class="seal">${icon('check')}</div>
+  <h2>${t('ตรวจสอบอีเมลของคุณ','Check your inbox')}</h2>
+  <p role="status">${t('เปิดลิงก์เข้าสู่ระบบที่ส่งไปยัง','Open the sign-in link sent to')}<br><strong id="recipient"></strong></p>
+  <p>${t('หากไม่พบอีเมล ลองตรวจโฟลเดอร์สแปม ใช้ลิงก์ล่าสุดเพียงครั้งเดียว','Check your spam folder. Use the most recent link only once.')}</p>
+  <div role="alert" class="error"></div>
+  <button id="resend" class="primary"></button><button id="change" class="link">${t('เปลี่ยนอีเมล','Change email')}</button>`;
+  $('#recipient').textContent=sentTo;
+  $('#change').onclick=()=>{sentTo='';render();$('#email').focus();};
+  $('#resend').onclick=()=>sendLink(sentTo);
+  function tick(){
+   const seconds=Math.max(0,Math.ceil((resendAt-Date.now())/1000));
+   $('#resend').disabled=pending||seconds>0;
+   $('#resend').textContent=t('ส่งลิงก์อีกครั้ง','Resend link')+(seconds?' ('+seconds+'s)':'');
+   if(!seconds)clearInterval(countdown);
+  }
+  countdown=setInterval(tick,1000);tick();return;
+ }
  login.innerHTML=`<div class="seal">${icon('lock')}</div><h2>${t('แดชบอร์ดทีมวิจัย','Team dashboard')}</h2>
- <p>${t('เข้าสู่ระบบด้วยบัญชีผู้ดูแลแบบสอบถาม','Sign in with an authorised team account.')}</p>
- <form><label for="email">${t('อีเมล','Email')}</label><input type="email" id="email" autocomplete="username" required>
- <label for="password">${t('รหัสผ่าน','Password')}</label><input required type="password" id="password" autocomplete="current-password">
+ <p>${t('กรอกอีเมลผู้ดูแลเพื่อรับลิงก์เข้าสู่ระบบ','Enter your team email to receive a sign-in link.')}</p>
+ <form><label for="email">${t('อีเมล','Email')}</label><input type="email" id="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
  <div role="alert" class="error"></div>
- <button class="primary">${t('เข้าสู่ระบบ','Sign in')}</button></form>`;
+ <button class="primary">${t('ส่งลิงก์เข้าสู่ระบบ','Email me a sign-in link')}</button></form>`;
  $('#email').value=email;
- $('#login form').onsubmit=signIn;
+ $('#login form').onsubmit=e=>{e.preventDefault();sendLink($('#email').value.trim().toLowerCase());};
+}
+async function sendLink(email){
+ if(pending)return;
+ pending=true;
+ clearInterval(countdown);
+ login.inert=$('.lang select').disabled=true;
+ $('#login .primary').textContent=t('กำลังส่ง…','Sending…');
+ $('#login .error').textContent='';
+ let message='';
+ try{
+  await request('/auth/v1/otp?redirect_to='+encodeURIComponent(target),{method:'POST',body:{email,create_user:true}});
+  sentTo=email;resendAt=Date.now()+60000;
+ }catch(err){
+  const reason=err.message;
+  message=reason==='setup'?setupMessage():/429|rate_limit/.test(reason)
+   ?t('ส่งอีเมลถึงขีดจำกัดแล้ว กรุณารอสักครู่แล้วลองใหม่','Too many requests. Please wait before trying again.')
+   :t('ส่งลิงก์ไม่ได้ โปรดตรวจอีเมลหรือแจ้งผู้ดูแลให้ตรวจการตั้งค่าส่งอีเมล','Could not send a link. Check your address or contact the administrator about email delivery.');
+ }finally{
+  pending=false;login.inert=$('.lang select').disabled=false;
+  render();$('#login .error').textContent=message;
+ }
+}
+async function handleLink(){
+ const params=new URLSearchParams(location.hash.slice(1));
+ const access=params.get('access_token');
+ if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+ const invalid=t('ลิงก์หมดอายุหรือใช้แล้ว กรุณาขอลิงก์ใหม่','This link expired or was already used. Request another link.');
+ if(!access){
+  if(params.has('error')||params.has('error_code'))$('#login .error').textContent=invalid;
+  return;
+ }
+ params.delete('refresh_token');params.delete('access_token');
+ login.inert=$('.lang select').disabled=true;
+ $('#login .primary').textContent=t('กำลังตรวจสอบสิทธิ์…','Verifying access…');
+ try{
+  const user=await request('/auth/v1/user',{token:access});
+  if(!user?.email_confirmed_at)throw Error('forbidden');
+  const data=await fetchRows(access);
+  const seconds=Number(params.get('expires_in'))||3600;
+  const remaining=Math.min(3600,seconds,params.get('expires_at')?Number(params.get('expires_at'))-Date.now()/1000:3600);
+  if(!Number.isFinite(remaining)||remaining<1)throw Error('expired');
+  rows=data;token=access;
+  expiry=setTimeout(()=>logout(t('เซสชันหมดอายุ กรุณาขอลิงก์ใหม่','Session expired. Request another link.')),remaining*1000);
+  login.innerHTML='';
+  render();
+ }catch(err){
+  revoke(access);
+  render();
+  $('#login .error').textContent=err.message==='forbidden'?t('อีเมลนี้ไม่มีสิทธิ์ดูผลสำรวจ','This email cannot access the results.'):t('ตรวจสอบลิงก์ไม่ได้ กรุณาขอลิงก์ใหม่','Could not verify this link. Request another link.');
+ }finally{login.inert=$('.lang select').disabled=false;}
 }
 async function fetchRows(jwt){
  const member=await request('/rest/v1/rad_admins?select=email&limit=1',{token:jwt});
@@ -28,33 +98,13 @@ async function fetchRows(jwt){
  }
  return [...new Map(all.map(row=>[row.id,row])).values()];
 }
-async function signIn(e){
- e.preventDefault();
- const button=$('#login button');
- button.disabled=$('.lang select').disabled=true;
- button.textContent=t('กำลังเข้าสู่ระบบ…','Signing in…');
- let access='';
- try{
-  const auth=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email:$('#email').value.trim(),password:$('#password').value}});
-  access=auth.access_token;
-  rows=await fetchRows(access);
-  token=access;
-  expiry=setTimeout(()=>logout(t('เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง','Session expired. Sign in again.')),Math.max(1,auth.expires_in-15)*1000);
-  login.innerHTML='';
-  render();
- }catch(err){
-  if(access)revoke(access);
-  $('#login .error').textContent=err.message==='setup'?setupMessage():err.message==='forbidden'?t('บัญชีนี้ไม่มีสิทธิ์ดูผลสำรวจ','This account cannot view the results.'):['400','invalid_credentials','email_not_confirmed'].includes(err.message)?t('โปรดตรวจสอบอีเมล รหัสผ่าน และการยืนยันบัญชี','Check your email, password and account confirmation.'):t('เชื่อมต่อไม่ได้ กรุณาลองอีกครั้ง','Connection failed. Please try again.');
-  button.textContent=t('เข้าสู่ระบบ','Sign in');
- }finally{button.disabled=$('.lang select').disabled=false;}
-}
 function revoke(jwt){
  request('/auth/v1/logout?scope=local',{method:'POST',token:jwt}).catch(()=>{});
 }
 function logout(message=''){
  clearTimeout(expiry);
  if(token)revoke(token);
- token=role=region='';
+ sentTo=token=role=region='';
  rows=[];results.innerHTML='';render();
  $('#login .error').textContent=message;
 }
@@ -126,4 +176,4 @@ function downloadCSV(records,labels){
  setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 }
 window.addEventListener('pagehide',()=>{if(token)logout();});
-navigation();render();
+navigation();render();handleLink();
