@@ -60,3 +60,21 @@ async function request(path, {method='GET',token,body,headers={}}={}){
 function setupMessage(){
  return t('ยังไม่ได้เชื่อมต่อ Supabase กรุณาแจ้งผู้ดูแลแบบสอบถาม','Supabase is not configured. Please contact the survey owner.');
 }
+
+// v1 labels are immutable; only v2 gets time-bounded questions and new selections.
+const responseVersion = r => r.survey_version===2 ? 2 : 1;
+const versionLabel = v => v===2 ? t('V2 · ฉบับปรับปรุง','V2 · Updated') : t('V1 · ฉบับเดิม','V1 · Original');
+function versionLabels(v=2){
+ const l=dataLabels();
+ if(v!==2)return l;
+ l.frequency[4]=t('ไม่ได้ประเมินเลย','No reviews');
+ l.issues.push(t('ไม่ได้ประเมินภาพในช่วง 30 วัน','No reviews in the past 30 days'));
+ l.stage[5]=t('ไม่มีขั้นตอนที่ใช้เวลามากเป็นพิเศษ','No particularly time-consuming step');
+ l.stage.push(t('ไม่ได้ประเมินภาพในช่วง 30 วัน','No reviews in the past 30 days'));
+ l.hip=t(['พบปัญหา','ประเมินแล้ว ไม่พบปัญหาเป็นพิเศษ','ไม่ได้ประเมินภาพบริเวณนี้ในช่วง 30 วัน'],['Encountered difficulties','Reviewed, no particular difficulties','No reviews of this region in the past 30 days']);
+ l.case_volume=t(['0 เคส','น้อยกว่า 1 เคส/สัปดาห์ (แต่มีเคสในรอบ 30 วัน)','1–5 เคส','6–10 เคส','11–25 เคส','26–50 เคส','51 เคสขึ้นไป','ไม่แน่ใจ'],['0 cases','Less than 1/week (but reviewed in the last 30 days)','1–5 cases','6–10 cases','11–25 cases','26–50 cases','51 or more cases','Not sure']);
+ l.extra_time=t(['ไม่เพิ่มเวลา','1–5 นาที','6–10 นาที','11–20 นาที','21–30 นาที','มากกว่า 30 นาที','ไม่แน่ใจ'],['No extra time','1–5 minutes','6–10 minutes','11–20 minutes','21–30 minutes','Over 30 minutes','Not sure']);
+ l.impact_actions=t(['ต้องปรึกษาแพทย์ผู้เชี่ยวชาญ','ต้องกลับมาประเมินภาพซ้ำ','ต้องส่งตรวจเพิ่มเติมหรือถ่ายภาพเพิ่ม','รายงานผลหรือการดูแลผู้ป่วยล่าช้า','ไม่มีผลในลักษณะข้างต้น','ไม่แน่ใจ'],['Consulted a specialist','Re-reviewed images','Ordered additional tests or imaging','Delayed reporting or patient care','None of the above','Not sure']);
+ l.hip_frequency=t(['1 ครั้ง','2–5 ครั้ง','6–10 ครั้ง','11 ครั้งขึ้นไป','จำไม่ได้ / ไม่แน่ใจ'],['Once','2–5 times','6–10 times','11 or more times','Cannot recall / not sure']);
+ return l;
+}

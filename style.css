@@ -203,3 +203,12 @@ nav a,.lang,.brand{white-space:nowrap;flex-shrink:0}
  .views button{font-size:14px;padding:10px 6px;gap:5px}
 }
 @media(max-width:410px){.views svg{display:none}#people summary time{grid-row:3;grid-column:1/3}}
+.subquestion{border-top:1px solid var(--line);margin-top:23px;padding-top:19px}
+.subquestion h3{font-size:16px;margin:0;font-weight:650;line-height:1.55}
+.subquestion .choices{margin-top:12px}
+.subquestion textarea{margin-top:10px}
+.inline-hint{margin:8px 0 0}
+.choices label:has(:disabled){opacity:.53;cursor:not-allowed}
+.version-block{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.version-heading{grid-column:1/-1;font-size:20px;margin:12px 0 0}
+@media(max-width:760px){.version-block{grid-template-columns:1fr}}
